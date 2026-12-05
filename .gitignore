@@ -9,6 +9,7 @@ data/*
 models/*
 !models/.gitkeep
 mlruns/
+reports/
 
 # Secrets
 .env
