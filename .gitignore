@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+
+# Data, models and experiment runs (too large for Git)
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+mlruns/
+
+# Secrets
+.env
+
+# Jupyter
+*.ipynb_checkpoints
+
+# Local assistant files
+CLAUDE.md
+.claude/
