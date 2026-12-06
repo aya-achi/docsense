@@ -45,6 +45,7 @@ the order used in the original paper.
 4. **Preprocessing**: images stay grayscale and are resized so the longest side is 512 px
    (aspect ratio kept), then saved as PNG.
 5. Unreadable or corrupt images are skipped and counted in `stats.json`.
+6. **Deduplication between splits** (see below).
 
 Output layout (ImageFolder):
 
@@ -54,14 +55,37 @@ rvlcdip_subset/
 ├── val/<class name>/...
 ├── test/<class name>/...
 ├── manifest.csv   # file, split, label_id, label_name
-└── stats.json     # counts per split and class, skipped images, seed, source, date, time
+└── stats.json     # counts per split and class, skipped images, removed duplicates,
+                   # seed, source, date, time
 ```
+
+## Duplicates between splits
+
+The source contains identical images in different official splits. On the first full run
+(before deduplication existed), `check_dataset.py` found **2 pairs** of images with identical
+pixels in two different splits of the subset.
+
+Rule applied by `prepare_rvlcdip.py`, after writing the images and before publishing:
+
+- the content of each image is hashed (SHA-256 of mode, size and pixels, the same hash as
+  `check_dataset.py`);
+- an image of val or test that also exists in train is removed from val/test;
+- an image that exists in both val and test is removed from test;
+- no replacement image is drawn, so some classes can have 99 images instead of 100.
+
+The removed files and the file each one duplicates are listed under `removed_duplicates` in
+`stats.json`. A duplicate between train and an evaluation split would let the model be tested
+on an image it was trained on, which inflates the measured accuracy.
 
 ## Size
 
 Requested: 500 images per class for train, 100 for val, 100 for test
-(8,000 / 1,600 / 1,600 images). The actual counts, skipped images and run time are recorded in
-`stats.json` of the published subset.
+(8,000 / 1,600 / 1,600 images before deduplication). The actual counts, skipped images,
+removed duplicates and run time are recorded in `stats.json` of the published subset.
+
+Measured run time in Colab (CPU runtime): **13.8 min** for the mini-test, the full run and the
+publication together, against about 70 min estimated locally (about 14 GB to download at the
+3.4 MB/s measured on the local connection).
 
 ## Publication
 
@@ -94,3 +118,5 @@ python scripts/prepare_rvlcdip.py --splits train --classes 0 --train-per-class 2
   from **a single Parquet file**, i.e. a block of consecutive images of that class.
 - The original order of the images inside the source files was not checked, so this block may
   not be a uniform random sample of the class.
+- Deduplication only finds **exact** duplicates (identical pixels). Near-duplicates, such as the
+  same page scanned again or slightly shifted, are not detected.

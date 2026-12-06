@@ -5,7 +5,8 @@ Steps:
 2. Sample: for each split and class, pick one file that holds enough images of
    that class, then pick random rows inside it (reproducible with --seed).
 3. Read: stream only the chosen files, decode the chosen rows, resize, save as PNG.
-4. Write manifest.csv and stats.json, and optionally push the subset to the Hub.
+4. Deduplicate: remove val/test images whose pixels already appear in an earlier split.
+5. Write manifest.csv and stats.json, and optionally push the subset to the Hub.
 
 Example (mini test):
     python scripts/prepare_rvlcdip.py --splits train --classes 0 --train-per-class 20
@@ -13,6 +14,7 @@ Example (mini test):
 
 import argparse
 import csv
+import hashlib
 import io
 import json
 import os
@@ -124,6 +126,35 @@ def process_file(file_name, wanted, split, out, names, manifest):
     return skipped
 
 
+def pixel_hash(path):
+    """Hash the image content (mode, size, pixels), not the file bytes."""
+    with Image.open(path) as img:
+        h = hashlib.sha256(f"{img.mode}{img.size}".encode())
+        h.update(img.tobytes())
+    return h.hexdigest()
+
+
+def remove_cross_split_duplicates(out, manifest):
+    """Delete val/test images whose pixels already appear in an earlier split.
+
+    Splits are visited in the order train, val, test and the first file seen for each hash
+    is kept: train wins over val and test, val wins over test. No replacement image is drawn.
+    Returns the new manifest and the list of {"removed", "duplicate_of"} pairs.
+    """
+    order = {"train": 0, "val": 1, "test": 2}
+    first_seen = {}  # pixel hash -> file kept
+    kept, removed = [], []
+    for row in sorted(manifest, key=lambda r: order[r["split"]]):
+        h = pixel_hash(out / row["file"])
+        if h in first_seen and first_seen[h]["split"] != row["split"]:
+            (out / row["file"]).unlink()
+            removed.append({"removed": row["file"], "duplicate_of": first_seen[h]["file"]})
+            continue
+        first_seen.setdefault(h, row)
+        kept.append(row)
+    return kept, removed
+
+
 def push_to_hub(out, repo_id, readme):
     from huggingface_hub import DatasetCard, HfApi
 
@@ -167,6 +198,9 @@ def main():
             print(f"[{split}] reading {file_name} ({len(chosen[file_name])} images)")
             skipped[split] += process_file(file_name, chosen[file_name], split, args.out, names, manifest)
 
+    manifest, removed = remove_cross_split_duplicates(args.out, manifest)
+    print(f"Removed {len(removed)} cross-split duplicates: {removed}")
+
     with open(args.out / "manifest.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=["file", "split", "label_id", "label_name"])
         writer.writeheader()
@@ -185,6 +219,7 @@ def main():
         "counts": counts,
         "totals": {s: sum(c.values()) for s, c in counts.items()},
         "skipped_images": skipped,
+        "removed_duplicates": removed,
         "source_files_read": files_read,
         "elapsed_seconds": elapsed,
     }

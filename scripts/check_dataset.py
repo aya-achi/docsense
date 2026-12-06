@@ -7,23 +7,15 @@
 """
 
 import argparse
-import hashlib
 from collections import defaultdict
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+from prepare_rvlcdip import pixel_hash  # same hash as the deduplication step
 
 SPLITS = ["train", "val", "test"]
 CELL = 256  # size of one grid cell in pixels
 CAPTION = 20  # height of the caption band under each image
-
-
-def pixel_hash(path):
-    """Hash the image content (mode, size, pixels), not the file bytes."""
-    with Image.open(path) as img:
-        h = hashlib.sha256(f"{img.mode}{img.size}".encode())
-        h.update(img.tobytes())
-    return h.hexdigest()
 
 
 def main():
@@ -43,13 +35,16 @@ def main():
     print(f"{'TOTAL':<24}" + "".join(f"{len(files[s]):>8}" for s in splits))
 
     # 2. Duplicates between splits
-    seen = defaultdict(set)  # hash -> splits where it appears
+    seen = defaultdict(list)  # hash -> (split, file) pairs with these pixels
     for s in splits:
         for f in files[s]:
-            seen[pixel_hash(f)].add(s)
-    cross = [h for h, where in seen.items() if len(where) > 1]
+            seen[pixel_hash(f)].append((s, f.relative_to(args.data).as_posix()))
+    pairs = [(a[1], b[1]) for group in seen.values()
+             for i, a in enumerate(group) for b in group[i + 1:] if a[0] != b[0]]
     print(f"\nImages hashed: {sum(len(v) for v in files.values())}, "
-          f"duplicates between splits: {len(cross)}")
+          f"duplicates between splits: {len(pairs)}")
+    for a, b in pairs:
+        print(f"  {a} <-> {b}")
 
     # 3. Size on disk (every file in the output folder)
     total = sum(f.stat().st_size for f in args.data.rglob("*") if f.is_file())
