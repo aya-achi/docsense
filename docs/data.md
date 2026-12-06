@@ -62,8 +62,7 @@ rvlcdip_subset/
 ## Duplicates between splits
 
 The source contains identical images in different official splits. On the first full run
-(before deduplication existed), `check_dataset.py` found **2 pairs** of images with identical
-pixels in two different splits of the subset.
+(before deduplication existed), `check_dataset.py` reported **2** duplicates between splits.
 
 Rule applied by `prepare_rvlcdip.py`, after writing the images and before publishing:
 
@@ -77,14 +76,36 @@ The removed files and the file each one duplicates are listed under `removed_dup
 `stats.json`. A duplicate between train and an evaluation split would let the model be tested
 on an image it was trained on, which inflates the measured accuracy.
 
+Result of the published run: **3 images removed** (1 from val, 2 from test). Final counts:
+**8,000 / 1,599 / 1,598** (train / val / test), and `check_dataset.py` then reports 0 duplicates
+between splits.
+
+| removed | duplicate of |
+|---|---|
+| `val/form/val-00003-of-00015_02073.png` | `train/advertisement/train-00001-of-00119_00128.png` |
+| `test/advertisement/test-00000-of-00015_01003.png` | `train/advertisement/train-00001-of-00119_00128.png` |
+| `test/presentation/test-00009-of-00015_02221.png` | `train/advertisement/train-00001-of-00119_01732.png` |
+
+Why 3 images removed when 2 duplicates were reported: the first version of `check_dataset.py`
+counted distinct duplicated *images* (hashes), not files. The image
+`train/advertisement/..._00128.png` appeared in all three splits (train, val and test), so it
+counted once but required removing two files; the image `..._01732.png` appeared in train and
+test, and required removing one file. `check_dataset.py` now lists every pair of files instead.
+
+**Label noise.** Two of these duplicates carry different labels for the same pixels:
+`advertisement` (train) vs `form` (val), and `advertisement` (train) vs `presentation` (test).
+The source therefore contains labelling errors: some images cannot be classified correctly
+whatever the model, which limits the reachable accuracy.
+
 ## Size
 
 Requested: 500 images per class for train, 100 for val, 100 for test
-(8,000 / 1,600 / 1,600 images before deduplication). The actual counts, skipped images,
+(8,000 / 1,600 / 1,600 images before deduplication, **8,000 / 1,599 / 1,598** after).
+The actual counts, skipped images,
 removed duplicates and run time are recorded in `stats.json` of the published subset.
 
-Measured run time in Colab (CPU runtime): **13.8 min** for the mini-test, the full run and the
-publication together, against about 70 min estimated locally (about 14 GB to download at the
+Measured run time in Colab (CPU runtime): **17.7 min**, the total printed by the notebook for the
+published run, against about 70 min estimated locally (about 14 GB to download at the
 3.4 MB/s measured on the local connection).
 
 ## Publication
