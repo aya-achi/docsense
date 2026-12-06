@@ -204,6 +204,29 @@ def setup_mlflow(folder, experiment="docsense-classifier"):
     mlflow.set_experiment(experiment)
 
 
+def load_checked(path, names):
+    """Load a saved model and fail if a weight or a class name was not restored.
+
+    from_pretrained converts the weight names stored on disk to the names used by the model.
+    The Trainer's load_best_model_at_end does not (transformers 5.26), so we do not use it.
+    """
+    model, info = AutoModelForImageClassification.from_pretrained(path, output_loading_info=True)
+    if info["missing_keys"] or info["unexpected_keys"]:
+        raise RuntimeError(f"{path} was not fully restored.\n"
+                           f"Missing keys: {sorted(info['missing_keys'])}\n"
+                           f"Unexpected keys: {sorted(info['unexpected_keys'])}")
+    if model.config.id2label != dict(enumerate(names)):
+        raise RuntimeError(f"{path} has wrong class names: {model.config.id2label}, expected {names}")
+    return model
+
+
+def check_same_accuracy(reloaded, recorded, tolerance=0.001):
+    """The reloaded best model must score the same as when it was evaluated during training."""
+    if abs(reloaded - recorded) > tolerance:
+        raise RuntimeError(f"Reloaded best model has validation accuracy {reloaded:.4f}, but {recorded:.4f} "
+                           "was recorded during training: the checkpoint was not restored correctly.")
+
+
 def push_to_hub(args, model, processor, results, names):
     from huggingface_hub import HfApi, ModelCard
 
@@ -246,8 +269,7 @@ def main(argv=None):
 
     model = AutoModelForImageClassification.from_pretrained(
         args.model,
-        num_labels=len(names),
-        id2label=dict(enumerate(names)),
+        id2label=dict(enumerate(names)),  # also sets the number of classes
         label2id={n: i for i, n in enumerate(names)},
         ignore_mismatched_sizes=True,  # the ImageNet head (1000 classes) is replaced
     )
@@ -269,8 +291,7 @@ def main(argv=None):
         per_device_eval_batch_size=args.batch_size,
         warmup_steps=int(0.1 * total_steps),
         weight_decay=0.01,
-        load_best_model_at_end=True,
-        metric_for_best_model="accuracy",
+        metric_for_best_model="accuracy",  # the best checkpoint is tracked, we reload it ourselves
         greater_is_better=True,
         save_total_limit=2,
         fp16=fp16,
@@ -290,11 +311,32 @@ def main(argv=None):
         trainer.train()
         train_time = time.time() - start
 
-        # Validation metrics of the best checkpoint (loaded by load_best_model_at_end).
-        val = trainer.evaluate(val_ds)
+        # Reload the best checkpoint in a new Trainer, used for evaluation only.
+        best_model = load_checked(trainer.state.best_model_checkpoint, names)
+        eval_args = TrainingArguments(
+            output_dir=training_args.output_dir,
+            per_device_eval_batch_size=args.batch_size,
+            fp16=fp16,
+            dataloader_num_workers=args.num_workers,
+            remove_unused_columns=False,
+            report_to="none",  # the final metrics are logged to MLflow below
+        )
+        evaluator = Trainer(model=best_model, args=eval_args, data_collator=collate,
+                            compute_metrics=compute_metrics)
+        val = evaluator.evaluate(val_ds)
+        check_same_accuracy(val["eval_accuracy"], trainer.state.best_metric)
+
+        # Save the best model with an image processor that matches our evaluation preprocessing:
+        # plain resize to (h, w) + the base model's normalization (no center crop).
+        best_dir = args.out / "best_model"
+        evaluator.save_model(str(best_dir))
+        saved_processor = ViTImageProcessor(size={"height": h, "width": w},
+                                            image_mean=processor.image_mean, image_std=processor.image_std)
+        saved_processor.save_pretrained(str(best_dir))
+        load_checked(best_dir, names)
 
         # Test: used once, at the very end, on the best checkpoint.
-        pred = trainer.predict(test_ds)
+        pred = evaluator.predict(test_ds)
         y_true, y_pred = pred.label_ids, np.argmax(pred.predictions, axis=-1)
         labels = list(range(len(names)))
         report = classification_report(y_true, y_pred, labels=labels, target_names=names,
@@ -346,16 +388,8 @@ def main(argv=None):
           f"test F1 macro: {results['test']['f1_macro']:.4f} | baseline: {baseline:.4f} | "
           f"train time: {train_time / 60:.1f} min on {device}")
 
-    # Save the best model with an image processor that matches our evaluation preprocessing:
-    # plain resize to (h, w) + the base model's normalization (no center crop).
-    best = args.out / "best_model"
-    trainer.save_model(str(best))
-    saved_processor = ViTImageProcessor(size={"height": h, "width": w},
-                                        image_mean=processor.image_mean, image_std=processor.image_std)
-    saved_processor.save_pretrained(str(best))
-
     if args.push_to_hub:
-        push_to_hub(args, trainer.model, saved_processor, results, names)
+        push_to_hub(args, best_model, saved_processor, results, names)
 
 
 if __name__ == "__main__":

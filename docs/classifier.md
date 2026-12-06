@@ -54,7 +54,7 @@ Validation and test images get no augmentation.
 - Learning rate: 2e-4 for ResNet-50, 5e-5 for ViT. These are common starting values (a CNN usually
   accepts a higher rate than a transformer), **not tuned**.
 - The model is evaluated on the validation split after each epoch; the checkpoint with the best
-  validation accuracy is kept (`load_best_model_at_end`).
+  validation accuracy is kept, then reloaded and checked (see below).
 - The **test split is used once**, at the very end, on the selected checkpoint: accuracy, macro F1,
   per-class report and confusion matrix. Choosing epochs or hyperparameters on the test split would
   make its score optimistic.
@@ -62,6 +62,25 @@ Validation and test images get no augmentation.
 - Tracking: MLflow, in the local folder `mlruns/` (SQLite backend `mlruns/mlflow.db`, files in
   `mlruns/artifacts/`; MLflow 3 no longer accepts the old plain-folder backend by default).
   View with `mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db`.
+
+### Reloading the best checkpoint
+
+We do not use the Trainer's `load_best_model_at_end`. In transformers 5.x the ViT layers were renamed
+(`vit.encoder.layer.0.attention.attention.query` became `vit.layers.0.attention.q_proj`), but
+checkpoints are still saved with the old names. `from_pretrained` converts the names when loading;
+the Trainer (5.26) loads the file directly with `strict=False`, so the 192 encoder tensors of
+ViT-base do not match any name and are skipped with only a warning. The encoder would stay at the
+last epoch while the rest of the model (embeddings, final norm, head) comes from the best epoch.
+ResNet-50 was not renamed and is not affected, but both models use the same code.
+
+The script therefore:
+
+1. reloads the best checkpoint with `from_pretrained` and stops if any weight is missing or unexpected;
+2. evaluates it again on validation and stops if the accuracy differs by more than 0.001 from the
+   best one recorded during training;
+3. saves `best_model/`, reloads it and checks the weights and the class names.
+
+These checks run before the test split is used.
 
 ## Reproduce
 
