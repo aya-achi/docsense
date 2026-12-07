@@ -98,15 +98,30 @@ Local test without heavy download (tiny random model, fake images): `pytest test
 
 ## Results
 
-_To be filled in with the numbers from the Colab run (`results.json` of each model)._
+Run in Google Colab, 5 epochs per model, with the checked checkpoint reloading described above.
 
 | model | val accuracy | val F1 macro | test accuracy | test F1 macro | train time | GPU |
 |---|---|---|---|---|---|---|
-| ResNet-50 | | | | | | |
-| ViT-base | | | | | | |
+| ResNet-50 | 0.6742 | 0.6720 | 0.6990 | 0.6982 | 5.8 min | T4 |
+| **ViT-base (selected)** | **0.7642** | **0.7651** | **0.7822** | **0.7833** | 8.0 min | T4 |
 
-Majority-class baseline (test accuracy): _to be filled in_.
+Majority-class baseline (test accuracy): 0.062.
 
-Confusion matrices and per-class results: _to be filled in_.
+Total notebook time: 23.7 min (installation, mini-run, both trainings, comparison).
+
+### Interpretation
+
+- **ViT-base is selected for the pipeline**: it has the best validation accuracy, and the test split
+  confirms the ranking. Both models are far above the baseline.
+- A possible explanation is that self-attention lets ViT relate distant parts of the page from the
+  first layers, which may help it capture the global layout. This was not tested separately.
+- **The gap cannot be attributed to the architecture alone**: the learning rates (2e-4 for ResNet-50,
+  5e-5 for ViT) are common starting values that were not tuned. ResNet-50 might do better with
+  another setting.
+- Label noise in RVL-CDIP (identical images with different labels, see [data.md](data.md)) limits
+  the reachable accuracy for any model.
+
+Per-class results and confusion matrices are in the `results.json` and `confusion_matrix.png` files
+of each published model.
 
 Published models (private): `aya-achi/docsense-classifier-resnet50`, `aya-achi/docsense-classifier-vit`.
