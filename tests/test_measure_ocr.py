@@ -4,7 +4,9 @@ import json
 
 import measure_ocr
 import pytest
-from measure_ocr import dates_in, false_matches, find_soft, is_found_soft, main, measure, show
+from measure_ocr import false_matches, main, measure
+
+from docsense.extract.matching import dates_in, find_soft, is_found_soft, show
 
 
 def row(key, text, company="", date="", address="", total=""):

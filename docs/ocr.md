@@ -78,14 +78,14 @@ training data close to the real input.
 ## Measures
 
 For each field, we count the receipts where the expected value is found in the OCR text, among the
-receipts where the field is annotated.
+receipts where the field is annotated. The rules are in `src/docsense/extract/matching.py`.
 
-**Strict measure** (`scripts/prepare_sroie.py`): the value is written as is. Both texts are put in
+**Strict measure**: the value is written as is. Both texts are put in
 upper case and any run of spaces or line breaks becomes one space: an address is on one line in the
 annotations but on several lines on the receipt. The total must stand alone: `9.00` is not counted as
 found inside `19.00`, nor `193.00` inside `1,193.00`.
 
-**Soft measure** (`scripts/measure_ocr.py`): also accepts differences that do not change the meaning.
+**Soft measure**: also accepts differences that do not change the meaning.
 
 | field | rule added to the strict measure |
 |---|---|

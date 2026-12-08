@@ -6,7 +6,7 @@ Turns a picture of an invoice or receipt into structured JSON (company, date, ad
 
 1. **Classification**: fine-tuned ViT/ResNet identifies the document type
 2. **OCR**: Tesseract extracts the text
-3. **LLM extraction**: Qwen2.5-1.5B-Instruct fine-tuned with QLoRA returns the fields as JSON
+3. **LLM extraction**: Qwen3-1.7B fine-tuned with QLoRA returns the fields as JSON
 4. **Validation**: Pydantic schema and simple rules
 5. **API**: FastAPI service in Docker, with MLflow for experiment tracking
 

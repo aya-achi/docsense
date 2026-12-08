@@ -7,7 +7,9 @@ import pytest
 from datasets import Dataset, DatasetDict, Features, Image, Value, load_from_disk
 from PIL import Image as PILImage
 from PIL import ImageDraw, ImageFont
-from prepare_sroie import coverage, is_found, main, make_splits, remove_train_duplicates
+from prepare_sroie import coverage, main, make_splits, remove_train_duplicates
+
+from docsense.extract.matching import is_found
 
 
 def receipt(number):

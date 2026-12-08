@@ -18,7 +18,6 @@ import itertools
 import json
 import os
 import random
-import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -27,11 +26,11 @@ from pathlib import Path
 import pytesseract
 from datasets import DatasetDict, load_dataset
 
+from docsense.extract.matching import FIELDS, is_found
 from docsense.ocr.tesseract import image_to_text
 
 REPO_ID = "jsdnrs/ICDAR2019-SROIE"
 REVISION = "bffe40c26759f3376ec2b3ae9031dbba54cd587c"  # pinned commit, for reproducibility
-FIELDS = ["company", "date", "address", "total"]
 # Simplest settings first: on a tie, the first one is kept.
 SETTINGS = [{"psm": psm, "scale": scale, "binarize": binarize}
             for binarize, scale, psm in itertools.product([False, True], [1, 2], [3, 4, 6])]
@@ -108,20 +107,6 @@ def run_ocr(ds, settings, workers):
     with ThreadPoolExecutor(workers) as pool:
         results = list(pool.map(one, range(len(ds))))
     return [text for text, _ in results], [seconds for _, seconds in results]
-
-
-def normalize(text):
-    """Upper case; any run of spaces, tabs or line breaks becomes one space."""
-    return " ".join(text.upper().split())
-
-
-def is_found(field, expected, text):
-    """Is the expected value written in the OCR text, after normalization?"""
-    expected, text = normalize(expected), normalize(text)
-    if field == "total":
-        # The amount must stand alone: no 9.00 inside 19.00 or 9.001, no 193.00 inside 1,193.00.
-        return re.search(rf"(?<!\d)(?<!\d[.,]){re.escape(expected)}(?![.,]?\d)", text) is not None
-    return expected in text
 
 
 def coverage(ds, texts):

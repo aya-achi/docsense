@@ -1,1 +1,1 @@
-"""JSON field extraction with a fine-tuned LLM. Implemented in a later step."""
+"""Field extraction from the OCR text with an LLM."""
