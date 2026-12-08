@@ -4,7 +4,7 @@ import json
 
 import measure_ocr
 import pytest
-from measure_ocr import dates_in, false_matches, is_found_soft, main, measure
+from measure_ocr import dates_in, false_matches, find_soft, is_found_soft, main, measure, show
 
 
 def row(key, text, company="", date="", address="", total=""):
@@ -44,7 +44,7 @@ def test_other_dates_are_refused(text):
 
 def test_day_comes_first():
     assert {str(d) for d in dates_in("03/04/2018")} == {"2018-04-03"}
-    assert dates_in("125/12/2018") == set()
+    assert dates_in("125/12/2018") == {}
 
 
 @pytest.mark.parametrize(("expected", "text", "found"), [
@@ -58,13 +58,42 @@ def test_company(expected, text, found):
     assert is_found_soft("company", expected, text) is found
 
 
+AIK_HUAT = "AIK HUAT HARDWARE ENTERPRISE (SETIA ALAM) SDN BHD"
+
+
+@pytest.mark.parametrize("text", [
+    "AIK HUAT HARDWARE",  # shorter than the expected value
+    "AIK HUAT HARDWARE\nNO. 17-G, JALAN SETIA INDAH (X) U13/X\nTAX INVOICE\nTOTAL 24.00 CASH 30.00",
+])
+def test_a_part_of_the_company_is_not_enough(text):
+    assert not is_found_soft("company", AIK_HUAT, text)
+
+
+def test_company_on_several_lines():
+    text = "tan woon yann\nAIK HUAT HARDWARE\nENTERPRISE (SETIA\nALAM) SDN BHD\nTAX INVOICE"
+    start, end = find_soft("company", AIK_HUAT, text)
+    assert text[start:end] == "AIK HUAT HARDWARE\nENTERPRISE (SETIA\nALAM) SDN BHD"
+
+
+@pytest.mark.parametrize(("field", "expected", "text", "passage"), [
+    ("date", "19-04-18", "WA10 - 24/72\n19. 04-18 17:39", "19. 04-18"),
+    ("date", "25/12/2018", "DATE 25 Dec 2018 8:13", "25 Dec 2018"),
+    ("total", "33.90", "CHANGE 6.00\nTOTAL 33, 90 CASH", "33, 90"),
+    ("company", "SANYU STATIONERY SHOP", "X\nSANYO STATIONERY SHOP\nNO. 31G", "SANYO STATIONERY SHOP"),
+])
+def test_exact_passage(field, expected, text, passage):
+    start, end = find_soft(field, expected, text)
+    assert text[start:end] == passage
+    assert f">>{passage}<<" in show(text, (start, end))
+
+
 def test_measure_and_false_matches():
     rows = [row("1", "BOOK STORE 33,90", company="BOOK STORE", total="33.90"),
             row("2", "GARDEN CENTER 12.00", company="GARDEN CENTER", total="12.00")]
     m = measure(rows)
     assert (m["total"]["strict"], m["total"]["soft"]) == (1, 2)
     assert m["address"]["annotated"] == 0
-    assert false_matches(rows, "company", seed=1)[0] == 0
+    assert false_matches(rows, "company", seed=1)[0] == []
 
 
 def test_test_split_is_read_only_with_final(tmp_path, monkeypatch, capsys):

@@ -55,66 +55,101 @@ def load_split(repo_id, split):
     return pa.concat_tables(tables).to_pylist()
 
 
-def amount_found(expected, text):
+# Each rule below returns the exact place (start, end) of what it accepts in the OCR text, or None.
+
+
+def find_amount(expected, text):
     """33.90 is found in "33,90" or "33. 90", 1193.00 in "1,193.00"; still not 9.00 in "19.00"."""
     digits = re.sub(r"[^\d.,]", "", expected)  # drops the currency and the spaces
     m = re.fullmatch(r"([\d.,]*?\d)(?:[.,](\d{1,2}))?", digits)
     if m is None:
-        return False
+        return None
     units = f"{int(re.sub(r'[.,]', '', m.group(1))):,}".replace(",", "[ .,]{0,2}")  # 1193 -> 1?193
     cents = rf"[ \t]?[.,][ \t]?{m.group(2)}" if m.group(2) else ""
-    return re.search(rf"(?<!\d)(?<!\d[.,]){units}{cents}(?![.,]?\d)", text) is not None
+    found = re.search(rf"(?<!\d)(?<!\d[.,]){units}{cents}(?![.,]?\d)", text)
+    return found.span() if found else None
 
 
 def dates_in(text):
-    """Every date written in the text. Day first (25/12/2018), month first only if day first is impossible."""
-    text = text.upper()
-    found = set()
+    """Every date written in the text, with its place: {date: (start, end)}.
 
-    def add(year, month, day):
+    Day first (25/12/2018), month first only if day first is impossible.
+    """
+    found = {}
+
+    def add(year, month, day, match):
         try:
-            found.add(date(int(year) + (2000 if len(year) == 2 else 0), int(month), int(day)))
+            value = date(int(year) + (2000 if len(year) == 2 else 0), int(month), int(day))
         except ValueError:  # not a real date
             return False
+        found.setdefault(value, match.span())
         return True
 
     sep = r"\s?[/.-]\s?"
-    for d, m, y in re.findall(rf"(?<!\d)(\d{{1,2}}){sep}(\d{{1,2}}){sep}{YEAR}", text):
-        if not add(y, m, d):
-            add(y, d, m)
-    for y, m, d in re.findall(rf"(?<!\d)(\d{{4}}){sep}(\d{{1,2}}){sep}(\d{{1,2}})(?!\d)", text):
-        add(y, m, d)
+    for match in re.finditer(rf"(?<!\d)(\d{{1,2}}){sep}(\d{{1,2}}){sep}{YEAR}", text):
+        d, m, y = match.groups()
+        if not add(y, m, d, match):
+            add(y, d, m, match)
+    for match in re.finditer(rf"(?<!\d)(\d{{4}}){sep}(\d{{1,2}}){sep}(\d{{1,2}})(?!\d)", text):
+        y, m, d = match.groups()
+        add(y, m, d, match)
     gap = r"[\s/.,'-]{0,3}"
     month_number = {name: i for i, full in enumerate(MONTHS, 1) for name in (full, full[:3])}
-    for d, m, y in re.findall(rf"(?<!\d)(\d{{1,2}}){gap}{MONTH}{gap}{YEAR}", text):
-        add(y, str(month_number[m]), d)
-    for m, d, y in re.findall(rf"\b{MONTH}{gap}(\d{{1,2}})[\s,]{{1,3}}{YEAR}", text):
-        add(y, str(month_number[m]), d)
+    for match in re.finditer(rf"(?<!\d)(\d{{1,2}}){gap}{MONTH}{gap}{YEAR}", text, re.IGNORECASE):
+        d, m, y = match.groups()
+        add(y, month_number[m.upper()], d, match)
+    for match in re.finditer(rf"\b{MONTH}{gap}(\d{{1,2}})[\s,]{{1,3}}{YEAR}", text, re.IGNORECASE):
+        m, d, y = match.groups()
+        add(y, month_number[m.upper()], d, match)
     return found
 
 
+def find_date(expected, text):
+    in_text = dates_in(text)
+    return next((in_text[d] for d in dates_in(expected) if d in in_text), None)
+
+
 def compact(text):
-    """Letters and digits only, in upper case."""
-    return "".join(c for c in text.upper() if c.isalnum())
+    """Letters and digits only, in upper case, and the position of each one in the original text."""
+    kept = [(c, i) for i, char in enumerate(text) for c in char.upper() if c.isalnum()]
+    return "".join(c for c, _ in kept), [i for _, i in kept]
 
 
-def similarity(expected, text):
-    """Best similarity (0-100) between the expected value and a passage of the text."""
-    expected, text = compact(expected), compact(text)
-    # partial_ratio slides the shorter string along the longer one: it must be the expected value.
+def best_passage(expected, text):
+    """Passage of the whole OCR text (line breaks ignored) most similar to the whole expected value.
+
+    Returns the similarity (0-100) and the place of the passage.
+    """
+    expected, _ = compact(expected)
+    text, positions = compact(text)
+    if not expected or not text:
+        return 0, None
+    # partial_ratio slides the shorter string along the longer one. It must be the expected value:
+    # otherwise a short OCR text found inside the expected value would score 100.
     if len(text) < len(expected):
-        return fuzz.ratio(expected, text)
-    return fuzz.partial_ratio(expected, text)
+        return fuzz.ratio(expected, text), (positions[0], positions[-1] + 1)
+    a = fuzz.partial_ratio_alignment(expected, text)
+    return a.score, (positions[a.dest_start], positions[a.dest_end - 1] + 1)
+
+
+def find_soft(field, expected, text, threshold=THRESHOLD):
+    """Place of the value accepted by the soft rule of the field, or None."""
+    if field == "total":
+        return find_amount(expected, text)
+    if field == "date":
+        return find_date(expected, text)
+    score, place = best_passage(expected, text)
+    return place if score >= threshold else None
 
 
 def is_found_soft(field, expected, text, threshold=THRESHOLD):
-    if is_found(field, expected, text):
-        return True
-    if field == "total":
-        return amount_found(expected, text)
-    if field == "date":
-        return bool(dates_in(expected) & dates_in(text))
-    return similarity(expected, text) >= threshold
+    return is_found(field, expected, text) or find_soft(field, expected, text, threshold) is not None
+
+
+def show(text, place, around=15):
+    """The passage between >> and <<, with a few characters around it."""
+    start, end = place
+    return repr(f"{text[max(0, start - around):start]}>>{text[start:end]}<<{text[end:end + around]}")
 
 
 def measure(rows):
@@ -134,13 +169,13 @@ def false_matches(rows, field, seed, threshold=THRESHOLD):
     """Look for each value in the text of ANOTHER receipt: how often do we "find" it by chance?
 
     Receipts with the same value (same shop, same day...) are not compared.
-    Returns the number of matches and the number of comparisons.
+    Returns the (receipt, other receipt) pairs that match and the number of comparisons.
     """
     others = rows[:]
     random.Random(seed).shuffle(others)
-    pairs = [(a[field], b["ocr_text"]) for a, b in zip(rows, others, strict=True)
-             if a[field].strip() and compact(a[field]) != compact(b[field])]
-    return sum(is_found_soft(field, value, text, threshold) for value, text in pairs), len(pairs)
+    pairs = [(a, b) for a, b in zip(rows, others, strict=True)
+             if a[field].strip() and compact(a[field])[0] != compact(b[field])[0]]
+    return [(a, b) for a, b in pairs if is_found_soft(field, a[field], b["ocr_text"], threshold)], len(pairs)
 
 
 def threshold_table(rows, seed):
@@ -153,27 +188,49 @@ def threshold_table(rows, seed):
             found = sum(is_found_soft(field, r[field], r["ocr_text"], threshold) for r in annotated)
             wrong, compared = false_matches(rows, field, seed, threshold)
             table.append({"field": field, "threshold": threshold, "found": found, "annotated": len(annotated),
-                          "false_matches": wrong, "compared": compared})
-            print(f"| {field} | {threshold} | {found}/{len(annotated)} | {wrong}/{compared} |")
+                          "false_matches": len(wrong), "compared": compared})
+            print(f"| {field} | {threshold} | {found}/{len(annotated)} | {len(wrong)}/{compared} |")
     return table
 
 
+def show_false_matches(rows, field, seed):
+    """List the values found by chance in another receipt, with the passage that matched."""
+    matches, compared = false_matches(rows, field, seed)
+    print(f"\n--- {field}: found in another receipt ({len(matches)}/{compared})")
+    for a, b in matches:
+        place = find_soft(field, a[field], b["ocr_text"])
+        passage = show(b["ocr_text"], place) if place else "(strict match)"
+        print(f"{a['key']} | value: {a[field]!r} | found in {b['key']} (its {field}: {b[field]!r}): {passage}")
+    return {"matches": len(matches), "compared": compared}
+
+
+def what_was_read(field, expected, text):
+    """For a value that is not found: what the OCR text contains instead."""
+    if field == "date":
+        return f"dates read: {[show(text, place, around=0) for place in dates_in(text).values()]}"
+    if field == "total":
+        return f"amounts read: {re.findall(r'[0-9]+[ ]?[.,][ ]?[0-9]{2}(?![0-9])', text)}"
+    score, place = best_passage(expected, text)
+    return f"best passage ({score:.0f}): {show(text, place) if place else None}"
+
+
 def show_examples(rows, n, seed):
-    """Values accepted only by the soft measure, then values still not found."""
+    """Values accepted only by the soft measure (with the accepted passage), then values not found."""
     rows = random.Random(seed).sample(rows, len(rows))
     for field in FIELDS:
         soft_only, missing = [], []
         for r in rows:
-            if not r[field].strip() or is_found(field, r[field], r["ocr_text"]):
+            text = r["ocr_text"]
+            if not r[field].strip() or is_found(field, r[field], text):
                 continue
-            (soft_only if is_found_soft(field, r[field], r["ocr_text"]) else missing).append(r)
-        for title, group in [("accepted by the soft measure only", soft_only), ("still not found", missing)]:
-            print(f"\n--- {field}: {title} ({len(group)})")
-            for r in group[:n]:
-                # the line of the receipt closest to the expected value, to judge by eye
-                lines = [line for line in r["ocr_text"].splitlines() if line.strip()] or [""]
-                closest = max(lines, key=lambda line, v=r[field]: fuzz.ratio(v.upper(), line.upper()))
-                print(f"{r['key']} | expected: {r[field]!r} | closest OCR line: {closest!r}")
+            place = find_soft(field, r[field], text)
+            start = f"{r['key']} | expected: {r[field]!r} | "
+            if place:
+                soft_only.append(start + f"accepted: {show(text, place)}")
+            else:
+                missing.append(start + what_was_read(field, r[field], text))
+        for title, lines in [("accepted by the soft measure only", soft_only), ("still not found", missing)]:
+            print(f"\n--- {field}: {title} ({len(lines)})", *lines[:n], sep="\n")
 
 
 def main(argv=None):
@@ -192,8 +249,7 @@ def main(argv=None):
         # Everything used to choose the rules comes from train and validation.
         rows = data["train"] + data["validation"]
         report["thresholds"] = threshold_table(rows, args.seed)
-        report["false_matches"] = {f: false_matches(rows, f, args.seed) for f in ["date", "total"]}
-        print("\nFound in another receipt (matches, comparisons):", report["false_matches"])
+        report["false_matches"] = {f: show_false_matches(rows, f, args.seed) for f in FIELDS}
         show_examples(rows, args.examples, args.seed)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

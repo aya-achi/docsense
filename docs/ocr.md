@@ -89,19 +89,23 @@ found inside `19.00`, nor `193.00` inside `1,193.00`.
 
 | field | rule added to the strict measure |
 |---|---|
-| total | comma and point are equivalent, spaces inside the amount are ignored (`33,90` = `33.90`); the amount must still stand alone |
+| total | comma and point are equivalent, spaces inside the amount and the currency are ignored (`33,90` = `33.90` = `RM33.90`); the amount must still stand alone |
 | company, address | punctuation and spaces are ignored, then fuzzy similarity: rapidfuzz `partial_ratio` >= 90 with the best passage of the text |
 | date | same date in another format (`25/12/2018`, `25-12-2018`, `25.12.18`, `25 DEC 2018`); day first, month first only when day first is impossible |
+
+For company and address, the **whole expected value** is searched in the **whole OCR text**, line breaks
+ignored, never a short OCR line inside the expected value. `AIK HUAT HARDWARE` alone does not validate
+`AIK HUAT HARDWARE ENTERPRISE (SETIA ALAM) SDN BHD` (tested).
 
 A misread digit is never accepted in a total or a date: `60.90` is not `80.90`.
 
 **How the rules are chosen.** Only on train and validation: the script shows the values accepted by
-the soft measure only and the effect of the similarity threshold. It also looks for each value in the
+the soft measure only, with the exact passage that was accepted, and the effect of the similarity threshold. It also looks for each value in the
 text of **another** receipt, to count how often it is found by chance. A looser rule always finds
 more values, so this control is needed to see when it becomes too loose. Test is measured once, with
 `--final`, when the rules are fixed.
-_Status: first version of the rules, to be confirmed with the train and validation output of
-notebook 03b._
+_Status: the threshold stays at 90 for now; the rules are not final and the soft measure has not been
+run on test._
 
 **How to read the two bounds.**
 
@@ -142,19 +146,80 @@ Local tests without any download:
 
 ### Comparison of the settings (50 train receipts)
 
-_To be filled in: table of the 12 combinations (`settings_comparison` in `stats.json`, printed by
-section 3 of notebook 03b)._
+Percentage of receipts where the field is found (strict measure), and OCR time per image in Colab:
 
-### Fields found: strict and soft
+| psm | scale | binarize | company | date | address | total | mean | seconds per image |
+|---|---|---|---|---|---|---|---|---|
+| 3 | 1 | no | 60.0 | 72.0 | 24.0 | 70.0 | 56.5 | 2.56 |
+| **4** | **1** | **no** | **62.0** | **76.0** | **24.0** | **70.0** | **58.0** | **2.47** |
+| 6 | 1 | no | 54.0 | 72.0 | 14.0 | 80.0 | 55.0 | 2.3 |
+| 3 | 2 | no | 52.0 | 74.0 | 24.0 | 74.0 | 56.0 | 7.05 |
+| 4 | 2 | no | 52.0 | 72.0 | 24.0 | 72.0 | 55.0 | 7.2 |
+| 6 | 2 | no | 42.0 | 76.0 | 16.0 | 76.0 | 52.5 | 5.45 |
+| 3 | 1 | yes | 54.0 | 72.0 | 16.0 | 60.0 | 50.5 | 2.5 |
+| 4 | 1 | yes | 54.0 | 64.0 | 16.0 | 62.0 | 49.0 | 2.37 |
+| 6 | 1 | yes | 46.0 | 66.0 | 4.0 | 76.0 | 48.0 | 2.15 |
+| 3 | 2 | yes | 46.0 | 54.0 | 14.0 | 66.0 | 45.0 | 5.8 |
+| 4 | 2 | yes | 44.0 | 60.0 | 16.0 | 68.0 | 47.0 | 5.95 |
+| 6 | 2 | yes | 44.0 | 64.0 | 6.0 | 70.0 | 46.0 | 4.89 |
 
-_To be filled in with the output of notebook 03b._
+- Binarization lowers the mean in every case; enlarging does not raise the best mean and takes more than
+  twice as long. Neither is used.
+- psm 4 has the best mean, but its lead over psm 3 is small (58.0 against 56.5 on 50 receipts).
+- psm 6 finds the total more often (80% against 70%) but loses on company and address. The choice is
+  a compromise over the four fields, not the best setting for each one.
 
-| field | train strict | train soft | validation strict | validation soft | test strict | test soft |
-|---|---|---|---|---|---|---|
-| company | | | | | | |
-| date | | | | | | |
-| address | | | | | | |
-| total | | | | | | |
+### Fields found, strict measure (full run)
+
+| field | train | validation | test |
+|---|---|---|---|
+| company | 51.3% (283/552) | 54.1% (33/61) | 57.1% (206/361) |
+| date | 72.6% (401/552) | 65.6% (40/61) | 72.3% (261/361) |
+| address | 30.7% (169/551) | 44.3% (27/61) | 32.1% (116/361) |
+| total | 71.3% (393/551) | 73.8% (45/61) | 73.4% (265/361) |
+
+### Strict and soft measures (train and validation)
+
+| field | train strict | train soft | validation strict | validation soft |
+|---|---|---|---|---|
+| company | 51.3% | 81.3% | 54.1% | 85.2% |
+| date | 72.6% | 75.5% | 65.6% | 68.9% |
+| address | 30.7% | 86.6% | 44.3% | 86.9% |
+| total | 71.3% | 77.3% | 73.8% | 82.0% |
+
+The soft measure has not been run on test yet.
+
+- Company and address gain the most: their errors are mostly punctuation or a few wrong letters
+  (`SANYO` for `SANYU`, `SON BHD` for `SDN BHD`).
+- Date and total gain little: when they are not found, the digits are usually lost or misread, which no
+  formatting rule can repair. **They are the fields most limited by the OCR.**
+- Validation has only 61 receipts: one receipt is worth about 1.6 points.
+
+### Similarity threshold (train + validation)
+
+| threshold | company found | company in another receipt | address found | address in another receipt |
+|---|---|---|---|---|
+| 80 | 554/613 | 1/591 | 557/612 | 3/590 |
+| 85 | 524/613 | 1/591 | 549/612 | 3/590 |
+| **90** | **501/613** | **1/591** | **530/612** | **2/590** |
+| 95 | 396/613 | 0/591 | 474/612 | 1/590 |
+| 100 | 337/613 | 0/591 | 277/612 | 0/590 |
+
+The threshold is kept at 90 for now: very few values are found by chance in another receipt.
+
+### Values found by chance
+
+| field | found in another receipt |
+|---|---|
+| date | 0/611 |
+| total | 9/607 |
+
+A total is a short string of digits, so the same amount can be written on an unrelated receipt, as a
+price, a payment or the change. The same thing can happen **inside the right receipt**: the total line
+may be misread while another line shows the same amount. "Total found" therefore means "this amount is
+written somewhere in the text", not "the total line was read correctly".
+
+List of the 9 cases: _to be filled in (printed by section 4 of notebook 03b)._
 
 ### Three totals that are not found, three types of error
 
