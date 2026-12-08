@@ -35,6 +35,7 @@ def test_valid_answers(output):
     json.dumps({**GOOD, "phone": "1"}),
     json.dumps({**GOOD, "total": {"value": 1}}),
     "<think>" + json.dumps(GOOD),  # cut before the end of the thinking
+    json.dumps(GOOD).replace("MAIN", r"MA\s"),  # backslash copied from the OCR text, not escaped
 ])
 def test_invalid_answers(output):
     assert parse_answer(output) is None
@@ -58,6 +59,9 @@ def test_null_and_numbers():
     ("date", "25/12/2018", "2018-12-25", True),
     ("date", "25/12/2018", "25.12.18", True),
     ("date", "25/12/2018", "25 Dec 2018", True),
+    ("date", "22/12/2017", "22/12/2017 14:03", True),  # the time is ignored
+    ("date", "02/02/2017", "02/02/2017 7:31:08 PM", True),
+    ("date", "23-03-18", "18:09", False),  # a time alone is not a date
     ("date", "20180304", "04/03/2018", True),
     ("date", "25032018", "25/03/2018", True),
     ("date", "25/12/2018", "26/12/2018", False),

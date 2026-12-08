@@ -115,17 +115,32 @@ Local tests without any model download: `pytest tests/test_extract.py tests/test
 
 ## Results
 
-_To be filled in with the numbers from the Colab run (`metrics.json`)._
-
-Precision: _to be filled in_. Variant chosen on validation: _to be filled in_.
+Colab, Tesla T4, precision **fp16**, batches of 8. No NaN, and no empty, repeated or truncated answer.
+**Variant chosen on validation: few-shot** (examples X00016469672 and X51008164525, from train).
 
 ### Validation (61 receipts)
 
-| variant | valid JSON | company | date | address | total | mean | all fields | s / receipt |
-|---|---|---|---|---|---|---|---|---|
-| zero-shot | | | | | | | | |
-| few-shot | | | | | | | | |
-| regex | - | - | | - | | - | - | |
+| variant | valid JSON | company | date | address | total | all 4 fields correct | s / receipt |
+|---|---|---|---|---|---|---|---|
+| zero-shot | 98.4% | 49.2% | 62.3% | 34.4% | 52.5% | 13.1% | 0.788 |
+| **few-shot** | 98.4% | 49.2% | 63.9% | 52.5% | 65.6% | 21.3% | 1.032 |
+| regex | - | - | 63.9% | - | 65.6% | - | 0.000291 |
+
+The mean accuracy over the 4 fields, used to choose the variant, is 49.6% for zero-shot and 57.8% for
+few-shot. **The regex rules must not be compared with this mean**: they only cover date and total, the
+two fields where the LLM does best. The comparison is made field by field.
+
+Few-shot on validation, next to what the OCR allows (step 4, validation split):
+
+| field | accuracy | value in the OCR text (strict / soft) | accuracy when in the OCR text (strict) | absent from the OCR text | absent and wrong |
+|---|---|---|---|---|---|
+| company | 49.2% | 54.1% / 85.2% | 84.8% (33 receipts) | 0.0% | 0.0% |
+| date | 63.9% | 65.6% / 68.9% | 92.5% (40 receipts) | 3.4% | 3.4% |
+| address | 52.5% | 44.3% / 86.9% | 100% (27 receipts) | 1.7% | 1.7% |
+| total | 65.6% | 73.8% / 82.0% | 77.8% (45 receipts) | 12.1% | 8.6% |
+
+The last two columns are shares of the 58 predicted values. For comparison, the regex rules reach 92.5% on
+date and 80.0% on total when the value is in the OCR text.
 
 ### Test (361 receipts, evaluated once)
 
@@ -141,9 +156,34 @@ Precision: _to be filled in_. Variant chosen on validation: _to be filled in_.
 | address | | | | |
 | total | | | | |
 
-### Error analysis (validation)
+### Error analysis (validation, few-shot)
 
-_To be filled in._
+- **Without fine-tuning, the LLM only equals the regex rules on date and total** (63.9% and 65.6% for both).
+  Its benefit at this stage is company and address, which the rules do not extract.
+- **The date is already close to the ceiling of the OCR**: 92.5% when it is readable, and 63.9% overall for
+  a soft bound of 68.9%. Fine-tuning can bring little here.
+- **The room for progress is on company, address and total**, for different reasons:
+  - *annotation conventions* (company): the model adds the branch (`DOMINO'S PIZZA PERMAS JAYA` for
+    `DOMINO'S PIZZA`) or the registration number, or drops `S/B` (`KING'S CONFECTIONERY`). Fine-tuning can
+    teach these conventions;
+  - *choice of the right amount* (total): the value is in the OCR text, but the model returns another amount;
+  - *copy of the OCR errors* (company and address): `SANYO` for `SANYU`, `63200` for `53200`. The address
+    is correct for all 27 receipts where it is readable, so **all its errors are on receipts where the
+    OCR text differs from the annotation**. A wrong letter can be fixed, but a wrong digit cannot be guessed,
+    except by remembering a shop seen in train.
+- **Hallucinations are mostly on the total**: 12.1% of the predicted totals are not in the OCR text (8.6% are
+  also wrong), against 3.4% or less for the other fields.
+- **When the date is unreadable, the model rarely answers null**: it returns a time (`18:09`, `19:15`) or some
+  text (`Date Ot`). These values are copied from the receipt, so the hallucination rate does not
+  count them. The accuracy does.
+
+Checks made on the raw answers, without generating again:
+
+- A date followed by a time (`22/12/2017 14:03`) is counted as correct. In zero-shot, 12 answers have this form:
+  11 are correct and the other one has a wrong day.
+- The only invalid JSON (X51005705804, both variants) is a **real error of the model**, not of the
+  extraction: it copied `AX\s` from the OCR text without escaping the backslash, which JSON forbids. The
+  rule is not relaxed: a service reading this answer would fail too.
 
 ## Limits
 
