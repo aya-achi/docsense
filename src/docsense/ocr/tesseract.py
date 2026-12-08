@@ -36,11 +36,13 @@ def preprocess(image, scale=1, binarize=False):
     return gray
 
 
-def image_to_text(image, lang="eng", psm=3, scale=1, binarize=False):
+def image_to_text(image, lang="eng", psm=4, scale=1, binarize=False):
     """Return the text of an image (PIL image or path).
 
     psm is Tesseract's page segmentation mode: 3 = automatic (Tesseract's default),
     4 = one column of text of variable sizes, 6 = one uniform block of text.
+    The default values are the settings used to build aya-achi/sroie-ocr (see docs/ocr.md):
+    the LLM must receive the same kind of text in the service as during its training.
     """
     if isinstance(image, (str, Path)):
         with Image.open(image) as opened:

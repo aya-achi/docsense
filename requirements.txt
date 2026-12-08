@@ -19,6 +19,7 @@ uvicorn==0.55.0
 # Images and OCR
 pillow==13.0.0
 pytesseract==0.3.13
+rapidfuzz==3.14.7
 
 # Utilities
 python-dotenv==1.2.4
