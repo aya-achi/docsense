@@ -104,18 +104,19 @@ the soft measure only, with the exact passage that was accepted, and the effect 
 text of **another** receipt, to count how often it is found by chance. A looser rule always finds
 more values, so this control is needed to see when it becomes too loose. Test is measured once, with
 `--final`, when the rules are fixed.
-_Status: the threshold stays at 90 for now; the rules are not final and the soft measure has not been
-run on test._
+The rules were fixed (threshold 90) after reading the train and validation output, and only then was
+the soft measure run on test.
 
 **How to read the two bounds.**
 
-- The **strict** percentage is an upper bound for a model that only copies text exactly.
-- The **soft** percentage is closer to what an LLM can reach: it can rewrite `33,90` as `33.90`,
-  change a date format or fix a wrong letter in a company name.
-- The gap between the two is the part of the errors that are only a matter of form. What is missing
-  from the soft measure is information that the OCR lost or misread.
-- Neither is an absolute limit. An LLM may guess a value better than our rules, and a value that is
-  present is not always easy to pick: a receipt shows several dates and amounts.
+- **Strict** = a model that only **copies** the OCR text.
+- **Soft** = a model that also **fixes small errors**: it rewrites `33,90` as `33.90`, changes a date
+  format or repairs a wrong letter in a company name.
+- The real ceiling is expected **between the two**. The strict bound is pessimistic, because an LLM can
+  fix small errors. The soft bound is optimistic, above all for the address (see
+  [below](#the-soft-bound-is-optimistic-for-the-address)).
+- These are estimates, not absolute limits: a value that is present is not always easy to pick, since a
+  receipt shows several dates and amounts.
 
 ## Reproduce
 
@@ -178,21 +179,22 @@ Percentage of receipts where the field is found (strict measure), and OCR time p
 | address | 30.7% (169/551) | 44.3% (27/61) | 32.1% (116/361) |
 | total | 71.3% (393/551) | 73.8% (45/61) | 73.4% (265/361) |
 
-### Strict and soft measures (train and validation)
+### Strict and soft measures
 
-| field | train strict | train soft | validation strict | validation soft |
-|---|---|---|---|---|
-| company | 51.3% | 81.3% | 54.1% | 85.2% |
-| date | 72.6% | 75.5% | 65.6% | 68.9% |
-| address | 30.7% | 86.6% | 44.3% | 86.9% |
-| total | 71.3% | 77.3% | 73.8% | 82.0% |
+| field | train strict | train soft | validation strict | validation soft | test strict | test soft |
+|---|---|---|---|---|---|---|
+| company | 51.3% | 81.3% | 54.1% | 85.2% | 57.1% | 80.3% |
+| date | 72.6% | 75.5% | 65.6% | 68.9% | 72.3% | 74.0% |
+| address | 30.7% | 86.6% | 44.3% | 86.9% | 32.1% | 85.6% |
+| total | 71.3% | 77.3% | 73.8% | 82.0% | 73.4% | 79.5% |
 
-The soft measure has not been run on test yet.
+Annotated receipts: 552 in train (551 for address and total), 61 in validation, 361 in test.
 
 - Company and address gain the most: their errors are mostly punctuation or a few wrong letters
   (`SANYO` for `SANYU`, `SON BHD` for `SDN BHD`).
 - Date and total gain little: when they are not found, the digits are usually lost or misread, which no
   formatting rule can repair. **They are the fields most limited by the OCR.**
+- The soft results on test are close to those on train, although the rules were chosen without test.
 - Validation has only 61 receipts: one receipt is worth about 1.6 points.
 
 ### Similarity threshold (train + validation)
@@ -205,7 +207,7 @@ The soft measure has not been run on test yet.
 | 95 | 396/613 | 0/591 | 474/612 | 1/590 |
 | 100 | 337/613 | 0/591 | 277/612 | 0/590 |
 
-The threshold is kept at 90 for now: very few values are found by chance in another receipt.
+The threshold is fixed at 90: very few values are found by chance in another receipt.
 
 ### Values found by chance
 
@@ -214,12 +216,27 @@ The threshold is kept at 90 for now: very few values are found by chance in anot
 | date | 0/611 |
 | total | 9/607 |
 
-A total is a short string of digits, so the same amount can be written on an unrelated receipt, as a
-price, a payment or the change. The same thing can happen **inside the right receipt**: the total line
-may be misread while another line shows the same amount. "Total found" therefore means "this amount is
-written somewhere in the text", not "the total line was read correctly".
+The 9 totals are amounts that are really written on the other receipts: change, cash given, prices of
+items. The rule reads them correctly, but they are not the total of these receipts. The same thing can
+happen **inside the right receipt**: the total line may be misread while another line shows the same
+amount. "Total found" therefore means "this amount is written somewhere in the text", not "the total
+line was read correctly".
 
-List of the 9 cases: _to be filled in (printed by section 4 of notebook 03b)._
+### The soft bound is optimistic for the address
+
+The fuzzy similarity looks at the whole string, so a few wrong digits in a long address weigh little:
+
+- two neighbouring addresses in Permas that differ only by their numbers are accepted as the same;
+- misread postal codes are accepted (`53200` read as `63200`).
+
+For a reader, these addresses are wrong. The real share of correct addresses is therefore lower than
+the soft percentage.
+
+### Seller and customer on the same document
+
+X51006556825 is an invoice from Gardenia addressed to Makassar Fresh Market: the text contains **two
+companies**, the seller and the customer. The expected `company` is the seller. The LLM will have to
+learn to extract the seller, and finding a company name in the text is not enough to be right.
 
 ### Three totals that are not found, three types of error
 
