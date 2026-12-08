@@ -92,6 +92,8 @@ def test_evaluate():
     assert m["fields"]["total"]["absent_and_wrong"] == 0
     assert m["fields"]["company"]["accuracy"] == 0.5
     assert m["fields"]["company"]["absent_and_wrong"] == pytest.approx(1 / 3, abs=1e-4)
+    assert m["fields"]["company"]["null_rate"] == 0.25  # the invalid JSON
+    assert m["fields"]["company"]["accuracy_when_answered"] == pytest.approx(2 / 3, abs=1e-4)
     assert m["fields"]["address"]["annotated"] == 3
     assert (m["fully_annotated"], m["all_fields_correct"]) == (3, pytest.approx(2 / 3, abs=1e-4))
 

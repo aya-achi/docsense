@@ -86,6 +86,8 @@ There is no fuzzy similarity here, unlike the soft OCR measure: a wrong postal c
 - **Absent from the OCR text** (hallucination): share of the predicted values that are not in the OCR text, even
   with the soft rule. Some are right, when the model fixes an OCR error, so the share that is
   **absent and wrong** is given too.
+- **Null rate and accuracy when answered**: added for the fine-tuning and computed for the baselines from the saved
+  predictions, see [finetuning.md](finetuning.md).
 
 ## Reminder: what the OCR allows
 

@@ -23,7 +23,7 @@ from docsense.extract import regex_baseline
 from docsense.extract.data import load_split
 from docsense.extract.evaluate import evaluate, is_correct, parse_answer, remove_thinking
 from docsense.extract.matching import FIELDS, find_soft, is_found, show, what_was_read
-from docsense.extract.prompt import build_messages, pick_examples
+from docsense.extract.prompt import build_messages, chat_prompt, pick_examples
 
 MODEL = "Qwen/Qwen3-1.7B"
 REVISION = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"  # pinned commit, for reproducibility
@@ -59,39 +59,43 @@ class CheckFinite(LogitsProcessor):
 
 
 class Generator:
-    """Loads the LLM and answers batches of chat messages, always in the same way (greedy)."""
+    """Answers batches of chat messages, always in the same way (greedy)."""
 
-    def __init__(self, args):
-        self.args = args
-        self.device = "cuda" if torch.cuda.is_available() else "cpu"
-        self.tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision, padding_side="left")
-        dtype = {"fp16": torch.float16, "fp32": torch.float32}[args.precision]
-        self.model = AutoModelForCausalLM.from_pretrained(args.model, revision=args.revision, dtype=dtype)
-        self.model.to(self.device).eval()
+    def __init__(self, model, tokenizer, max_new_tokens, precision):
+        self.model, self.tokenizer = model.eval(), tokenizer
+        self.max_new_tokens, self.precision = max_new_tokens, precision
         # The model's own settings ask for sampling: replace them by greedy decoding.
         config = self.model.generation_config
         config.do_sample, config.temperature, config.top_p, config.top_k = False, None, None, None
 
     def __call__(self, batch):
         """Return [(answer, truncated)] for a list of chat messages."""
-        prompts = [self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
-                                                      enable_thinking=False) for messages in batch]
+        prompts = [chat_prompt(self.tokenizer, messages) for messages in batch]
         inputs = self.tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False)
-        inputs = inputs.to(self.device)
+        inputs = inputs.to(self.model.device)
         check = CheckFinite()
         with torch.inference_mode():
-            output = self.model.generate(**inputs, max_new_tokens=self.args.max_new_tokens,
+            output = self.model.generate(**inputs, max_new_tokens=self.max_new_tokens,
                                          pad_token_id=self.tokenizer.pad_token_id,
                                          logits_processor=LogitsProcessorList([check]))
         if bool(check.problem):
-            raise RuntimeError(f"NaN or infinite logits in {self.args.precision}: the outputs are not reliable. "
-                               "Run again with --precision fp32.")
+            hint = " Run again with --precision fp32." if self.precision == "fp16" else ""
+            raise RuntimeError(f"NaN or infinite logits in {self.precision}: the outputs are not reliable.{hint}")
         new_tokens = output[:, inputs["input_ids"].shape[1]:]
         eos = self.model.generation_config.eos_token_id
-        eos = torch.tensor(eos if isinstance(eos, list) else [eos], device=self.device)
+        eos = torch.tensor(eos if isinstance(eos, list) else [eos], device=new_tokens.device)
         finished = torch.isin(new_tokens, eos).any(dim=1).tolist()
         answers = self.tokenizer.batch_decode(new_tokens, skip_special_tokens=True)
         return [(a, not f) for a, f in zip(answers, finished, strict=True)]
+
+
+def load_generator(args):
+    """The base model, not quantized."""
+    tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision, padding_side="left")
+    dtype = {"fp16": torch.float16, "fp32": torch.float32}[args.precision]
+    model = AutoModelForCausalLM.from_pretrained(args.model, revision=args.revision, dtype=dtype)
+    model.to("cuda" if torch.cuda.is_available() else "cpu")
+    return Generator(model, tokenizer, args.max_new_tokens, args.precision)
 
 
 def is_repeated(text):
@@ -200,7 +204,7 @@ def main(argv=None):
     settings["few_shot_examples"] = [e["key"] for e in examples]
     report = {"split": args.split, "settings": settings, "results": {}}
 
-    generator = Generator(args)
+    generator = load_generator(args)
     predictions = {}
     for variant in variants:
         print(f"[{args.split}] {variant}: {len(rows)} receipts in {args.precision}")

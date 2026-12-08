@@ -5,10 +5,7 @@ from argparse import Namespace
 
 import pytest
 import run_llm_baseline
-import torch
-from run_llm_baseline import Generator, is_repeated, main
-from tokenizers import Tokenizer, models, pre_tokenizers
-from transformers import PreTrainedTokenizerFast, Qwen3Config, Qwen3ForCausalLM
+from run_llm_baseline import is_repeated, load_generator, main
 
 TEXT = "{shop}\n12 MAIN ROAD\nDATE 25/12/2018\nTOTAL 33.90"
 
@@ -19,32 +16,12 @@ def make_row(i):
             "address": "12 MAIN ROAD", "total": "33.90"}
 
 
-@pytest.fixture
-def tiny_model(tmp_path):
-    """Same architecture as Qwen3-1.7B, very small, with random weights."""
-    words = ["<unk>", "<pad>", "<eos>", "<think>", "</think>", "user", "system", "assistant", "TOTAL", "DATE"]
-    tokenizer = Tokenizer(models.WordLevel({w: i for i, w in enumerate(words)}, unk_token="<unk>"))
-    tokenizer.pre_tokenizer = pre_tokenizers.WhitespaceSplit()
-    fast = PreTrainedTokenizerFast(tokenizer_object=tokenizer, unk_token="<unk>", pad_token="<pad>", eos_token="<eos>")
-    fast.chat_template = ("{% for m in messages %}{{ m.role }} {{ m.content }} {% endfor %}assistant "
-                          "{% if not enable_thinking %}<think> </think> {% endif %}")
-    torch.manual_seed(0)
-    model = Qwen3ForCausalLM(Qwen3Config(vocab_size=len(words), hidden_size=16, intermediate_size=32,
-                                         num_hidden_layers=1, num_attention_heads=2, num_key_value_heads=1,
-                                         head_dim=8, pad_token_id=1, eos_token_id=2, bos_token_id=None))
-    # Qwen3 asks for sampling by default: the script must turn it off.
-    model.generation_config.update(do_sample=True, temperature=0.6, top_p=0.95, top_k=20)
-    fast.save_pretrained(tmp_path)
-    model.save_pretrained(tmp_path)
-    return tmp_path
-
-
-def generator_args(path):
-    return Namespace(model=str(path), revision="main", precision="fp32", max_new_tokens=5)
+def generator_args(path, precision="fp32"):
+    return Namespace(model=str(path), revision="main", precision=precision, max_new_tokens=5)
 
 
 def test_generation_is_deterministic(tiny_model):
-    generator = Generator(generator_args(tiny_model))
+    generator = load_generator(generator_args(tiny_model))
     batch = [[{"role": "user", "content": "TOTAL DATE"}], [{"role": "user", "content": "DATE"}]]
     answers = generator(batch)
     assert len(answers) == 2
@@ -52,7 +29,7 @@ def test_generation_is_deterministic(tiny_model):
 
 
 def test_nan_logits_stop_the_run(tiny_model):
-    generator = Generator(generator_args(tiny_model))
+    generator = load_generator(generator_args(tiny_model, "fp16"))
     generator.model.lm_head.weight.data.fill_(float("nan"))
     with pytest.raises(RuntimeError, match="--precision fp32"):
         generator([[{"role": "user", "content": "TOTAL"}]])
@@ -87,7 +64,7 @@ class FakeGenerator:
 def test_protocol(tmp_path, monkeypatch):
     data = {"train": range(10), "validation": range(10, 15), "test": range(20, 24)}
     monkeypatch.setattr(run_llm_baseline, "load_split", lambda repo, split: [make_row(i) for i in data[split]])
-    monkeypatch.setattr(run_llm_baseline, "Generator", FakeGenerator)
+    monkeypatch.setattr(run_llm_baseline, "load_generator", FakeGenerator)
     common = ["--out", str(tmp_path / "out"), "--mlruns", str(tmp_path / "mlruns"), "--batch-size", "2"]
 
     with pytest.raises(SystemExit, match="validation first"):

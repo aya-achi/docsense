@@ -5,6 +5,7 @@ transformers==5.26.0
 datasets==5.2.0
 accelerate==1.16.0
 peft==0.22.0
+bitsandbytes==0.50.2  # 4-bit training, used on the GPU only (Colab)
 evaluate==0.4.6
 scikit-learn==1.9.1
 

@@ -86,6 +86,8 @@ def evaluate(rows, predictions, fields=FIELDS):
     - accuracy: share of correct values (an invalid JSON is wrong for every field);
     - accuracy_in_ocr: same, only where the expected value is written in the OCR text (strict rule),
       which separates the errors of the model from the errors of the OCR;
+    - null_rate: share of the receipts without any predicted value (null or invalid JSON);
+    - accuracy_when_answered: share of correct values among the predicted ones (null excluded);
     - absent_from_ocr: share of the predicted values that are not in the OCR text, even with the
       soft rule; absent_and_wrong: those that are also wrong (a correct one fixes an OCR error).
     """
@@ -105,6 +107,8 @@ def evaluate(rows, predictions, fields=FIELDS):
             "in_ocr": sum(in_ocr),
             "accuracy_in_ocr": rate(sum(c and i for c, i in zip(correct, in_ocr, strict=True)), sum(in_ocr)),
             "predicted": given,
+            "null_rate": rate(len(pairs) - given, len(pairs)),
+            "accuracy_when_answered": rate(sum(correct), given),
             "absent_from_ocr": rate(sum(absent), given),
             "absent_and_wrong": rate(absent_wrong, given),
         }

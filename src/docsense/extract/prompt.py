@@ -35,6 +35,12 @@ def build_messages(ocr_text, examples=()):
     return messages
 
 
+def chat_prompt(tokenizer, messages):
+    """Text given to the model, up to the place where it starts to answer. Thinking is turned off."""
+    return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
+                                         enable_thinking=False)
+
+
 def pick_examples(train_rows, n=2, seed=42):
     """Few-shot examples: random TRAIN receipts whose 4 values are written in the OCR text.
 
