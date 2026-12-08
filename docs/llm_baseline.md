@@ -144,17 +144,46 @@ date and 80.0% on total when the value is in the OCR text.
 
 ### Test (361 receipts, evaluated once)
 
-| variant | valid JSON | company | date | address | total | mean | all fields | s / receipt |
-|---|---|---|---|---|---|---|---|---|
-| chosen variant | | | | | | | | |
-| regex | - | - | | - | | - | - | |
+**Order of the steps.** The test was run in Colab after the variant had been chosen on validation, but **before
+the error analysis of the validation was finished**. This is not the order planned above. No choice was
+made afterwards: the prompt, the settings, the variant and the evaluation rules are those of the
+validation run. The result is therefore kept as final and the test was not run again.
 
-| field (chosen variant, test) | accuracy | accuracy when in the OCR text | absent from the OCR text | absent and wrong |
+| variant | valid JSON | company | date | address | total | all 4 fields correct | s / receipt |
+|---|---|---|---|---|---|---|---|
+| **few-shot** | 99.4% | 45.2% | 70.1% | 44.3% | 65.4% | 20.2% | 1.039 |
+| regex | - | - | 70.9% | - | 64.3% | - | 0.000584 |
+
+Precision fp16, no empty, repeated or truncated answer; 2 invalid JSON out of 361. The mean accuracy of few-shot
+over the 4 fields is 56.2% (57.8% on validation).
+
+| variant | field | accuracy | accuracy when in the OCR text (strict) | absent from the OCR text | absent and wrong |
+|---|---|---|---|---|---|
+| few-shot | company | 45.2% | 77.2% (206 receipts) | 0.6% | 0.6% |
+| few-shot | date | 70.1% | 94.3% (261 receipts) | 4.6% | 3.8% |
+| few-shot | address | 44.3% | 91.4% (116 receipts) | 0.9% | 0.9% |
+| few-shot | total | 65.4% | 80.8% (265 receipts) | 7.0% | 6.1% |
+| regex | date | 70.9% | 95.8% (261 receipts) | 0.0% | 0.0% |
+| regex | total | 64.3% | 80.4% (265 receipts) | 0.0% | 0.0% |
+
+The last two columns are shares of the predicted values. The regex rules copy a passage of the text, so they
+cannot invent a value.
+
+**Few-shot against the OCR bounds of step 4** (test split):
+
+| field | strict bound | LLM accuracy | soft bound | reading |
 |---|---|---|---|---|
-| company | | | | |
-| date | | | | |
-| address | | | | |
-| total | | | | |
+| company | 57.1% | 45.2% | 80.3% | below the strict bound: readable names are still missed |
+| date | 72.3% | 70.1% | 74.0% | almost at the ceiling: the OCR is the limit |
+| address | 32.1% | 44.3% | 85.6% | above the strict bound, far from the soft one |
+| total | 73.4% | 65.4% | 79.5% | below the strict bound: a wrong amount is chosen |
+
+- The LLM can be above the strict bound: the evaluation ignores punctuation, which the strict OCR measure does
+  not. This is the main reason to expect for the address.
+- The soft bound accepts up to a few wrong characters, while the evaluation requires exact letters and digits. The
+  space between the two is therefore **not entirely reachable**, above all for the address.
+- On date and total, the LLM and the regex rules are within about one point of each other, as on validation.
+- The test confirms the validation: date limited by the OCR, room for progress on company, address and total.
 
 ### Error analysis (validation, few-shot)
 
@@ -184,6 +213,16 @@ Checks made on the raw answers, without generating again:
 - The only invalid JSON (X51005705804, both variants) is a **real error of the model**, not of the
   extraction: it copied `AX\s` from the OCR text without escaping the backslash, which JSON forbids. The
   rule is not relaxed: a service reading this answer would fail too.
+
+## To measure with the fine-tuned model: memorised shops
+
+The same shops appear on several receipts, and some can be in both train and test. A fine-tuned model could
+return the right company or address because it **remembers the shop**, not because it reads the text
+better: it would turn `63200` into `53200` for a shop seen in train, but not for a new one.
+
+The next step must therefore give the accuracy on company and address **separately** for the test receipts whose
+shop is in train and for those whose shop is not, for the baseline and for the fine-tuned model. A gain
+only on known shops would be memorisation. The gain on new shops is the one that counts for real use.
 
 ## Limits
 
