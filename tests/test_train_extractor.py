@@ -1,6 +1,7 @@
 """Fine-tuning: examples, masking, training with plain LoRA on a tiny random model (no GPU, no download)."""
 
 import json
+from itertools import product
 
 import compare_extractors
 import pytest
@@ -9,6 +10,7 @@ import train_extractor
 from safetensors.torch import load_file, save_file
 
 from docsense.extract.evaluate import parse_answer
+from docsense.extract.matching import FIELDS
 from docsense.extract.prompt import build_messages, chat_prompt
 from docsense.extract.shops import is_seen
 from docsense.extract.training import IGNORE, build_example, collate, target_fields
@@ -56,6 +58,20 @@ def test_example_masks_the_prompt():
     answer = "".join(map(chr, example["labels"][n:-1]))
     assert answer == '{"company": "SHOP 1", "date": null, "address": "12 MAIN ROAD", "total": "33.90"}'
     assert parse_answer(answer)["total"] == "33.90"
+
+
+@pytest.mark.parametrize("annotated", list(product([True, False], repeat=4)))
+@pytest.mark.parametrize("readable", [True, False])
+def test_target_json_always_has_the_4_keys(annotated, readable):
+    row = make_row()
+    row.update({f: "" for f, keep in zip(FIELDS, annotated, strict=True) if not keep})
+    if not readable:
+        row["ocr_text"] = "nothing"
+    labels = build_example(CharTokenizer(), row)["labels"]
+    answer = "".join(chr(t) for t in labels if t != IGNORE and t != CharTokenizer.eos_token_id)
+    assert list(json.loads(answer)) == FIELDS
+    if not (annotated[3] and readable):
+        assert answer.endswith('"total": null}')  # written in full, not left out
 
 
 def test_collate_pads_on_the_right():
@@ -154,6 +170,9 @@ def test_compare_on_test(tmp_path, monkeypatch):
 
     good = {"company": "SHOP 1", "date": "25/12/2018", "address": "12 MAIN ROAD", "total": "33.90"}
     model = write("llm", [good, {**good, "company": "SHOP 2", "total": ""}, {**good, "total": "99.99"}])
+    lines = (tmp_path / "llm").read_text(encoding="utf-8")
+    assert lines.count('"total": ""') == 1
+    (tmp_path / "llm").write_text(lines.replace(', "total": ""', ""), encoding="utf-8")  # absent key = null
     regex = write("regex", [{"date": "25/12/2018", "total": "33.90"}] * 3)
     compare_extractors.main(["--split", "test", "--out", str(tmp_path / "cmp"), "--predictions", model, regex])
 
@@ -161,6 +180,7 @@ def test_compare_on_test(tmp_path, monkeypatch):
     total = report["results"]["llm"]["fields"]["total"]
     assert (total["accuracy"], total["null_rate"]) == (0.3333, 0.3333)
     assert (total["accuracy_when_answered"], total["absent_from_ocr"]) == (0.5, 0.5)
+    assert report["results"]["llm"]["missing_keys"] == 1
     assert set(report["results"]["regex"]["fields"]) == {"date", "total"}
     seen, new = report["shops"]["seen"], report["shops"]["new"]
     assert (seen["receipts"], new["receipts"]) == (2, 1)

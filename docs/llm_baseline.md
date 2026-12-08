@@ -67,9 +67,12 @@ the script stops if a logit is NaN or infinite and counts empty or repeated answ
 
 `src/docsense/extract/evaluate.py`, reused as is for the fine-tuned model.
 
-- **Valid JSON**: share of answers with one JSON object, exactly the 4 keys, and values that are strings, numbers or
+- **Valid JSON**: share of answers with one JSON object, no other key than the 4 expected ones, and values that are strings, numbers or
   null. A `<think>` block or text around the object is ignored. An invalid answer is wrong for
   every field.
+- **Missing keys**: number of valid answers where at least one of the 4 keys is absent. An absent key is scored like null.
+  This rule was added at the fine-tuning step: before, such an answer was invalid. No baseline answer is
+  concerned (checked on the raw answers), so no number below changes.
 - **Accuracy per field**, among the receipts where the field is annotated:
 
 | field | correct if |

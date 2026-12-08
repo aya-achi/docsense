@@ -26,6 +26,8 @@ The result of the training is an **adapter**: a small file with `A` and `B`, use
   its prompt, which makes it shorter.
 - **Target**: the JSON with the 4 keys always in the same order, then the end-of-answer token, so that the model
   learns to stop.
+- **The 4 keys are always written**, with an explicit `null` when there is no value. If the trained model leaves a key out, the
+  evaluation scores it like null and counts the answer in `missing_keys`.
 - **Masked prompt**: the labels of the prompt are `-100`, a value ignored by the loss. The model is trained to
   write the answer, not to write receipts.
 - **Length**: no example is truncated. The answer is at the end, so a cut example would lose what it must teach. The batches

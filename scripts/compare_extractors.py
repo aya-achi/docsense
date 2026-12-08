@@ -63,9 +63,12 @@ def main(argv=None):
     results = {name: evaluate(rows, p, fields_of(p)) for name, p in predictions.items()}
     report = {"split": args.split, "results": results}
     text = [f"## {args.split} ({len(rows)} receipts): accuracy", table(
-        ["model", *FIELDS, "4 fields correct"],
+        ["model", *FIELDS, "4 fields correct", "valid JSON", "answers with missing keys"],
         [[name, *(percent(r["fields"].get(f, {}).get("accuracy")) for f in FIELDS),
-          percent(r.get("all_fields_correct"))] for name, r in results.items()])]
+          percent(r.get("all_fields_correct")),
+          # The regex rules do not write JSON.
+          *([percent(r["valid_json"]), r["missing_keys"]] if "all_fields_correct" in r else ["-", "-"])]
+         for name, r in results.items()])]
     text += ["## Date and total: coverage and reliability", table(
         ["model", "field", "accuracy", "null", "accuracy when answered", "absent from the OCR text", "absent and wrong"],
         [[name, f, *(percent(r["fields"][f][k]) for k in

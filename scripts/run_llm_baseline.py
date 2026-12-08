@@ -222,7 +222,7 @@ def main(argv=None):
     regex = [regex_baseline.extract(r["ocr_text"]) for r in rows]
     seconds = (time.perf_counter() - start) / len(rows)
     metrics = evaluate(rows, regex, regex_baseline.FIELDS)
-    del metrics["valid_json"]  # the rules do not write JSON
+    del metrics["valid_json"], metrics["missing_keys"]  # the rules do not write JSON
     report["results"]["regex"] = {**metrics, "seconds_per_receipt": round(seconds, 6)}
     path = out / "regex_predictions.jsonl"
     save_predictions(path, rows, regex)

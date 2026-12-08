@@ -31,7 +31,7 @@ def test_valid_answers(output):
 
 
 @pytest.mark.parametrize("output", [
-    "", "no json", "{", '{"company": "A"', "[1, 2]", '{"company": "A"}',
+    "", "no json", "{", '{"company": "A"', "[1, 2]",
     json.dumps({**GOOD, "phone": "1"}),
     json.dumps({**GOOD, "total": {"value": 1}}),
     "<think>" + json.dumps(GOOD),  # cut before the end of the thinking
@@ -39,6 +39,19 @@ def test_valid_answers(output):
 ])
 def test_invalid_answers(output):
     assert parse_answer(output) is None
+
+
+def test_missing_key_is_scored_as_null_and_counted():
+    without_total = {f: v for f, v in GOOD.items() if f != "total"}
+    missing = parse_answer(json.dumps(without_total))
+    null = parse_answer(json.dumps({**GOOD, "total": None}))
+    assert missing == without_total
+    assert null == {**GOOD, "total": ""}
+    a, b = evaluate([row()], [missing]), evaluate([row()], [null])
+    assert (a.pop("missing_keys"), b.pop("missing_keys")) == (1, 0)
+    assert a == b  # every other metric is the same
+    assert (a["valid_json"], a["all_fields_correct"], a["fields"]["total"]["null_rate"]) == (1, 0, 1)
+    assert evaluate([row()], [None])["missing_keys"] == 0  # an invalid JSON is counted elsewhere
 
 
 def test_null_and_numbers():

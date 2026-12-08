@@ -22,8 +22,9 @@ def remove_thinking(output):
 def parse_answer(output):
     """Return the fields of the first JSON object of the answer, or None if it is not valid.
 
-    Valid: exactly the 4 expected keys, and each value is a string, a number or null.
-    Text around the object (such as a ```json block) is accepted.
+    Valid: no other key than the 4 expected ones, and each value is a string, a number or null.
+    Text around the object (such as a ```json block) is accepted. A key that the model did not write
+    stays absent from the result: evaluate() scores it as null and counts it.
     """
     output = remove_thinking(output)
     start = output.find("{")
@@ -33,11 +34,11 @@ def parse_answer(output):
         answer, _ = json.JSONDecoder().raw_decode(output, start)
     except json.JSONDecodeError:
         return None
-    if set(answer) != set(FIELDS):
+    if not set(answer) <= set(FIELDS):
         return None
     if any(isinstance(v, (bool, dict, list)) for v in answer.values()):
         return None
-    return {f: "" if answer[f] is None else str(answer[f]).strip() for f in FIELDS}
+    return {f: "" if answer[f] is None else str(answer[f]).strip() for f in FIELDS if f in answer}
 
 
 def parse_amount(text):
@@ -82,6 +83,9 @@ def rate(count, total):
 def evaluate(rows, predictions, fields=FIELDS):
     """Metrics of a list of predictions (dict of fields, or None when the JSON is not valid).
 
+    missing_keys is the number of valid answers where at least one key is absent. An absent key is
+    scored exactly like null.
+
     For each field, among the receipts where it is annotated:
     - accuracy: share of correct values (an invalid JSON is wrong for every field);
     - accuracy_in_ocr: same, only where the expected value is written in the OCR text (strict rule),
@@ -92,6 +96,7 @@ def evaluate(rows, predictions, fields=FIELDS):
       soft rule; absent_and_wrong: those that are also wrong (a correct one fixes an OCR error).
     """
     result = {"receipts": len(rows), "valid_json": rate(sum(p is not None for p in predictions), len(rows)),
+              "missing_keys": sum(p is not None and any(f not in p for f in fields) for p in predictions),
               "fields": {}}
     for field in fields:
         pairs = [(r[field], (p or {}).get(field, ""), r["ocr_text"])
@@ -116,7 +121,7 @@ def evaluate(rows, predictions, fields=FIELDS):
     result["mean_accuracy"] = round(sum(accuracies) / len(accuracies), 4)
     if list(fields) == FIELDS:
         complete = [(r, p) for r, p in zip(rows, predictions, strict=True) if all(r[f].strip() for f in FIELDS)]
-        perfect = sum(p is not None and all(is_correct(f, r[f], p[f]) for f in FIELDS) for r, p in complete)
+        perfect = sum(p is not None and all(is_correct(f, r[f], p.get(f, "")) for f in FIELDS) for r, p in complete)
         result["fully_annotated"] = len(complete)
         result["all_fields_correct"] = rate(perfect, len(complete))
     return result
