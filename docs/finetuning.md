@@ -156,17 +156,28 @@ python scripts/train_extractor.py test   # once
 
 ## Results
 
-_To be filled in with the numbers from the Colab run._
+Colab, Tesla T4, with `--gradient-checkpointing` (needed for the memory). Numbers read from `metrics.json` and from
+`compare_extractors.py`; the test percentages were also counted again from the raw predictions.
 
 ### Training
 
-| device | trainable parameters | longest example (tokens) | null targets (date / total) | best epoch | time | peak GPU memory |
+| device | trainable parameters | tokens per example (median / longest) | null targets in train (date / total) | best epoch | time | peak GPU memory |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| Tesla T4 | 17,432,576 | 600 / 1,253 | 135 / 126 out of 552 | 3 | 44.5 min | 8.13 GB |
+
+The time includes the generation on validation after each epoch. No example is truncated.
 
 | epoch | validation loss | company | date | address | total | mean | 4 fields correct |
 |---|---|---|---|---|---|---|---|
-| | | | | | | | |
+| 1 | 0.2118 | 65.6% | 63.9% | 54.1% | 68.9% | 63.1% | 34.4% |
+| 2 | 0.1779 | 72.1% | 65.6% | 55.7% | 73.8% | 66.8% | 37.7% |
+| **3** | 0.1826 | 77.0% | 65.6% | 60.7% | 70.5% | **68.4%** | 37.7% |
+| 4 | 0.1961 | 77.0% | 67.2% | 57.4% | 72.1% | 68.4% | 37.7% |
+| 5 | 0.2158 | 75.4% | 67.2% | 57.4% | 73.8% | 68.4% | 39.3% |
+
+Epochs 3, 4 and 5 have the same mean: the first one is kept. The validation loss is lowest at epoch 2 and then
+increases, while the accuracy does not drop: the loss measures every token, the accuracy whole fields. The
+training loss keeps going down (0.009 at the end of epoch 5): the model starts to learn the train receipts by heart.
 
 ### Validation (61 receipts)
 
@@ -174,8 +185,11 @@ _To be filled in with the numbers from the Colab run._
 |---|---|---|---|---|---|---|
 | zero-shot, fp16 | 98.4% | 49.2% | 62.3% | 34.4% | 52.5% | 13.1% |
 | few-shot, fp16 | 98.4% | 49.2% | 63.9% | 52.5% | 65.6% | 21.3% |
-| zero-shot, 4 bits, no adapter | | | | | | |
-| fine-tuned, 4 bits | | | | | | |
+| zero-shot, 4 bits, no adapter | 98.4% | 45.9% | 63.9% | 41.0% | 57.4% | 19.7% |
+| fine-tuned, 4 bits (epoch 3) | 100% | 77.0% | 65.6% | 60.7% | 70.5% | 37.7% |
+
+The 4 bits alone do not make the model worse on these 61 receipts: zero-shot is lower on company, higher on address
+and total. With one receipt worth 1.6 points, this is not a measurable effect. The gain comes from the fine-tuning.
 
 ### Test (361 receipts, evaluated once)
 
@@ -183,19 +197,51 @@ _To be filled in with the numbers from the Colab run._
 |---|---|---|---|---|---|---|
 | regex | - | - | 70.9% | - | 64.3% | - |
 | few-shot, fp16 | 99.4% | 45.2% | 70.1% | 44.3% | 65.4% | 20.2% |
-| fine-tuned, 4 bits | | | | | | |
+| **fine-tuned, 4 bits** | 99.4% | **72.6%** | **72.3%** | **58.7%** | **71.2%** | **35.5%** |
 
-| fine-tuned (test) | accuracy | null | accuracy when answered | absent from the OCR text | absent and wrong |
-|---|---|---|---|---|---|
-| date | | | | | |
-| total | | | | | |
+2 invalid JSON out of 361 for each LLM, no answer with a missing key, 1 answer of the fine-tuned model cut at
+256 tokens. 1.72 s per receipt for the fine-tuned model in 4 bits, against 1.04 s for the baseline in fp16.
+
+| model | field | accuracy | null | accuracy when answered | absent from the OCR text | absent and wrong |
+|---|---|---|---|---|---|---|
+| regex | date | 70.9% | 23.5% | 92.8% | 0.0% | 0.0% |
+| few-shot | date | 70.1% | 4.4% | 73.3% | 4.6% | 3.8% |
+| fine-tuned | date | 72.3% | 22.2% | 92.9% | 2.5% | 1.8% |
+| regex | total | 64.3% | 5.0% | 67.6% | 0.0% | 0.0% |
+| few-shot | total | 65.4% | 4.7% | 68.6% | 7.0% | 6.1% |
+| fine-tuned | total | 71.2% | 18.6% | 87.4% | 2.4% | 1.0% |
 
 | shops | receipts | model | company | address |
 |---|---|---|---|---|
-| seen | | few-shot | | |
-| seen | | fine-tuned | | |
-| new | | few-shot | | |
-| new | | fine-tuned | | |
+| seen | 259 | few-shot | 47.9% | 48.6% |
+| seen | 259 | fine-tuned | 80.7% | 66.4% |
+| new | 102 | few-shot | 38.2% | 33.3% |
+| new | 102 | fine-tuned | 52.0% | 39.2% |
+
+### Analysis (test)
+
+- **The date reaches exactly the strict OCR bound: 72.3%** (261 receipts out of 361). It is the same number, not
+  exactly the same receipts: 254 correct dates are written in the OCR text, 7 are not. The date is now limited by the OCR, not by the model.
+- **Company (72.6%) and address (58.7%) are above the strict bound** (57.1% and 32.1%). The model corrects OCR errors
+  and has learned the conventions of the SROIE annotations: branch name left out, `S/B` kept, line breaks and
+  punctuation. 18.1% of the predicted companies and 15.9% of the addresses are not in the OCR text, even with the soft rule:
+  some are corrections, some come from shops seen in train (see below).
+- **The total now beats the regex rules**: 71.2% against 64.3% (257 receipts against 232). Before the fine-tuning, the
+  LLM and the rules were within one point.
+- **Reliability**: when the model gives a total, it is right 87.4% of the time, against 68.6% for few-shot. Wrong
+  totals absent from the OCR text go from 6.1% to 1.0% of the given totals (21 to 3 receipts): **6 times less**.
+  The price is coverage: no total on 18.6% of the receipts, against 4.7%. The same holds for the date (92.9% when answered,
+  22.2% null). In 22.8% of the train receipts the target total was null: **the null targets taught the model to abstain**
+  when it cannot read, instead of inventing.
+- **Memorisation**: the gain is much larger on the shops already seen.
+  - seen shops (259): company +32.8 points (47.9% to 80.7%), address +17.8 points (48.6% to 66.4%);
+  - new shops (102): company +13.7 points (38.2% to 52.0%, 14 receipts), address only +5.9 points (33.3% to 39.2%, 6 receipts).
+    With 102 receipts, one receipt is worth about 1 point: the gain on the address of new shops is too small to
+    conclude.
+  - The baseline was not trained on these shops and is already 10 to 15 points lower on the new ones: they are also
+    harder to read. Part of the gap is therefore not memorisation.
+  - **On shops never seen, the numbers to expect are those of the "new" rows**: about 52% on company and 39% on address,
+    not 72.6% and 58.7%.
 
 ## Limits
 
@@ -204,6 +250,7 @@ _To be filled in with the numbers from the Colab run._
 - One training with one seed and one set of hyperparameters: another run could give slightly different results.
 - The fine-tuned model runs in 4 bits and the baseline in fp16. The quantization effect is measured on validation
   only, not on test.
+- The fine-tuned model is slower: 1.72 s per receipt in 4 bits, against 1.04 s for the baseline in fp16 (Tesla T4).
 - "Seen" depends on the annotations: the same shop written in two ways, or with a typing error, is counted as new.
 - The rule that decides the null targets is the soft OCR rule, with its own mistakes: an amount can be in the text by
   chance, for example as the price of an item.
