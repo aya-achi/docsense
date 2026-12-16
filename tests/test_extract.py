@@ -159,3 +159,12 @@ def test_regex_baseline(text, expected_date, expected_total):
     result = extract(text)
     assert result["date"] == expected_date
     assert result["total"].replace(" ", "") == expected_total
+
+
+def test_rates_are_not_rounded_before_display():
+    # 163 / 361 = 45.15...%: rounded to 4 digits first (0.4515), it would be displayed 45.1% instead of 45.2%.
+    rows = [row(key=str(i)) for i in range(361)]
+    predictions = [GOOD] * 163 + [{**GOOD, "company": "OTHER"}] * 198
+    accuracy = evaluate(rows, predictions)["fields"]["company"]["accuracy"]
+    assert accuracy == 163 / 361
+    assert f"{accuracy:.1%}" == "45.2%"

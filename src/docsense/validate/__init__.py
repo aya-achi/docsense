@@ -1,1 +1,1 @@
-"""Pydantic schemas and validation rules. Implemented in a later step."""
+"""Pydantic validation of the fields extracted by the LLM (see schema.py)."""

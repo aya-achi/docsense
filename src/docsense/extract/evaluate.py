@@ -77,7 +77,8 @@ def is_correct(field, expected, predicted):
 
 
 def rate(count, total):
-    return round(count / total, 4) if total else None
+    """Exact share. Rounding is done only when it is displayed: rounding twice can change a digit."""
+    return count / total if total else None
 
 
 def evaluate(rows, predictions, fields=FIELDS):
@@ -118,7 +119,7 @@ def evaluate(rows, predictions, fields=FIELDS):
             "absent_and_wrong": rate(absent_wrong, given),
         }
     accuracies = [m["accuracy"] for m in result["fields"].values() if m["accuracy"] is not None]
-    result["mean_accuracy"] = round(sum(accuracies) / len(accuracies), 4)
+    result["mean_accuracy"] = sum(accuracies) / len(accuracies)
     if list(fields) == FIELDS:
         complete = [(r, p) for r, p in zip(rows, predictions, strict=True) if all(r[f].strip() for f in FIELDS)]
         perfect = sum(p is not None and all(is_correct(f, r[f], p.get(f, "")) for f in FIELDS) for r, p in complete)

@@ -178,7 +178,7 @@ def test_compare_on_test(tmp_path, monkeypatch):
 
     report = json.loads((tmp_path / "cmp/test.json").read_text(encoding="utf-8"))
     total = report["results"]["llm"]["fields"]["total"]
-    assert (total["accuracy"], total["null_rate"]) == (0.3333, 0.3333)
+    assert (total["accuracy"], total["null_rate"]) == (1 / 3, 1 / 3)
     assert (total["accuracy_when_answered"], total["absent_from_ocr"]) == (0.5, 0.5)
     assert report["results"]["llm"]["missing_keys"] == 1
     assert set(report["results"]["regex"]["fields"]) == {"date", "total"}
