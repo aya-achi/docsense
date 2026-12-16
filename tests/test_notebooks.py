@@ -24,8 +24,13 @@ def test_versions_written_in_the_notebook(name):
     assert "Wrong versions" in code
 
 
-def test_versions_read_from_requirements():
-    code = code_of("05_finetune_extractor")
+@pytest.mark.parametrize(("name", "required"), [
+    ("05_finetune_extractor", {"datasets", "transformers", "peft", "bitsandbytes", "huggingface-hub"}),
+    ("06_deploy_prep", {"datasets", "transformers", "peft", "huggingface-hub"}),
+])
+def test_versions_read_from_requirements(name, required):
+    code = code_of(name)
     needed = re.findall(r'"([\w-]+)"', re.search(r"needed = \[(.*?)\]", code, re.DOTALL).group(1))
-    assert {"datasets", "transformers", "peft", "bitsandbytes", "huggingface-hub"} <= set(needed) <= set(PINNED)
+    needed += re.findall(r'needed.append\("([\w-]+)"\)', code)
+    assert required <= set(needed) <= set(PINNED)
     assert "Wrong versions" in code
