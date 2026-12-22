@@ -1,6 +1,6 @@
 # Fine-tuning Qwen3-1.7B with QLoRA
 
-Step 3 of the DocSense AI pipeline, second part: train the LLM of the [baseline](llm_baseline.md) to extract `company`,
+Step 3 of the DocSense pipeline, second part: train the LLM of the [baseline](llm_baseline.md) to extract `company`,
 `date`, `address` and `total` from the OCR text. Same model and revision, same data
 (`aya-achi/sroie-ocr`: train 552 / validation 61 / test 361), same prompt and same evaluation.
 

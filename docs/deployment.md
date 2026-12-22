@@ -1,6 +1,6 @@
 # Deployment preparation (no GPU)
 
-Step 5 of the DocSense AI pipeline, first part: make the pipeline run on a machine without GPU. Two questions:
+Step 5 of the DocSense pipeline, first part: make the pipeline run on a machine without GPU. Two questions:
 
 1. **Routing**: the classifier was trained on RVL-CDIP, which has no "receipt" class. Which of its predictions should
    send a document to the extraction?

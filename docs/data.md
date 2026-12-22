@@ -1,7 +1,7 @@
 # RVL-CDIP subset (document classification)
 
 A small, class-balanced subset of RVL-CDIP used to fine-tune the document-type classifier
-(step 1 of the DocSense AI pipeline).
+(step 1 of the DocSense pipeline).
 
 ## Source
 

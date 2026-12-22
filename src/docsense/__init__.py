@@ -1,1 +1,1 @@
-"""DocSense AI: document image to structured JSON."""
+"""DocSense: document image to structured JSON."""

@@ -1,4 +1,4 @@
-# DocSense AI
+# DocSense
 
 Turns a picture of an invoice or receipt into structured JSON (company, date, address, total).
 

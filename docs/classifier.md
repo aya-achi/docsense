@@ -1,6 +1,6 @@
 # Document type classifier
 
-Step 1 of the DocSense AI pipeline: predict the type of a document image among the 16 RVL-CDIP
+Step 1 of the DocSense pipeline: predict the type of a document image among the 16 RVL-CDIP
 classes. Data: the private subset `aya-achi/rvlcdip-subset` (8,000 / 1,599 / 1,598 images,
 see [data.md](data.md)).
 

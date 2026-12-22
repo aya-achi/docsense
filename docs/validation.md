@@ -1,6 +1,6 @@
 # Validation of the LLM output
 
-Step 4 of the DocSense AI pipeline: check the fields returned by the LLM with a Pydantic schema before they leave the
+Step 4 of the DocSense pipeline: check the fields returned by the LLM with a Pydantic schema before they leave the
 service. **A value is accepted or rejected, never corrected**: guessing a "better" value would be a new way of inventing.
 
 Code: `src/docsense/validate/schema.py`. Measure: `scripts/measure_validation.py`, on the predictions saved in steps 5 and 6.

@@ -1,6 +1,6 @@
 # LLM extraction baseline (no fine-tuning)
 
-Step 3 of the DocSense AI pipeline, first part: extract `company`, `date`, `address` and `total` from the
+Step 3 of the DocSense pipeline, first part: extract `company`, `date`, `address` and `total` from the
 OCR text of a receipt, with an instruct LLM **as it is**. The results are the reference for the
 fine-tuned model: without them we could not say what the fine-tuning brings.
 

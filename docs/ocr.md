@@ -1,6 +1,6 @@
 # OCR with Tesseract and SROIE data
 
-Step 2 of the DocSense AI pipeline: read the text of a receipt image. The same OCR is applied to the
+Step 2 of the DocSense pipeline: read the text of a receipt image. The same OCR is applied to the
 SROIE receipts to build the training data of the extraction LLM (step 3), published as the private
 dataset `aya-achi/sroie-ocr`.
 
